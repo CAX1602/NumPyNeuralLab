@@ -3,6 +3,7 @@
 运行：
     .venv\\Scripts\\python.exe compare_ai.py            # 纯预测（关末端精修，主实验）
     .venv\\Scripts\\python.exe compare_ai.py --refine   # 游戏默认的末端精修也打开（生态效度）
+    .venv\\Scripts\\python.exe compare_ai.py --dist game  # 来球改按游戏真实出球分布（resolve_hit）采样
 
 设计（v1 的教训：对手全是深区高远 + 末端精修兜底，三组几乎打平）：
 - **同一串 80 个球喂给三个 AI**（完全配对）：随机采样左半场击球，
@@ -12,6 +13,10 @@
   跑位完全由预测器决定，才能把预测质量差异暴露出来。
 - 主指标：**接球成功率** = R 成功回击数 / 80。附：回球过网率（过网且落在左半场界内）。
 - 来球只保留会越过网顶的（net_h=NET_HEIGHT），否则被网挡下的球三种 AI 都接不到。
+- 来球分布（--dist）：uniform（默认，主实验）在 v0∈[1200,4600]、angle∈[-0.55,0.95]
+  上均匀采样，有一部分超出训练分布（80 球中 39 个 v0 低于训练集最小值约 2070 或 angle 高于 0.70）；
+  game 复用 make_shots.sample_shots，按 12 角色 × 两种挥拍 × 接触点经 resolve_hit 出球，
+  与训练数据、实际对局同分布，用来检验结论是否依赖来球分布。
 - 模式：net（双输出网络）/ linear（同特征最小二乘，同一 16000 训练样本）/
   static（站右半场中间 900 不动，只挥拍）。
 """
@@ -33,16 +38,28 @@ N_SHOTS = 80
 SEED = 20261205
 
 
-def make_shots(n=N_SHOTS, seed=SEED):
-    """生成配对的来球序列：落点均匀覆盖右半场（含前后场角落）。"""
+def make_shots(n=N_SHOTS, seed=SEED, dist="uniform"):
+    """生成配对的来球序列：落点均匀覆盖右半场（含前后场角落）。
+
+    dist="uniform"：参数区间均匀采样（主实验）；dist="game"：按游戏出球分布采样。
+    """
     rng = np.random.default_rng(seed)
     shots = []
+    batch = 0
     while len(shots) < n:
         m = n * 4
-        x0 = rng.uniform(150, NET_X - 40, m)
-        y0 = rng.uniform(120, 420, m)
-        v0 = rng.uniform(1200, 4600, m)
-        angle = rng.uniform(-0.55, 0.95, m)
+        if dist == "game":
+            from make_shots import sample_shots
+            meta = sample_shots(m, seed + batch)
+            batch += 1
+            right = meta["direction"] > 0           # 只要左边打向右边的球
+            x0, y0, v0, angle = (meta[k][right] for k in ("x0", "y0", "v0", "angle"))
+            m = int(right.sum())
+        else:
+            x0 = rng.uniform(150, NET_X - 40, m)
+            y0 = rng.uniform(120, 420, m)
+            v0 = rng.uniform(1200, 4600, m)
+            angle = rng.uniform(-0.55, 0.95, m)
         # net_h：只要真正越过网顶的来球——被网挡住的球三种 AI 都碰不到，只会压低分母
         landing, _, _, ic = simulate_batch(x0, y0, v0, angle, np.ones(m),
                                            with_intercept=True, net_h=NET_HEIGHT)
@@ -114,6 +131,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--refine", action="store_true",
                     help="打开游戏默认的末端模拟器精修（主实验默认关闭）")
+    ap.add_argument("--dist", choices=("uniform", "game"), default="uniform",
+                    help="来球分布：uniform 均匀（主实验）/ game 游戏真实出球分布")
+    ap.add_argument("-n", type=int, default=N_SHOTS, help="来球个数（默认 80）")
     args = ap.parse_args()
 
     from train_landing import split
@@ -121,8 +141,8 @@ def main():
     (Xtr, ytr), _, _ = split(X, y)
     LinearAI.linear_params = linear_fit(Xtr, ytr)
 
-    shots = make_shots()
-    print(f"配对来球 {len(shots)} 个（同一串喂给三种 AI）；"
+    shots = make_shots(args.n, dist=args.dist)
+    print(f"配对来球 {len(shots)} 个（同一串喂给三种 AI；分布 {args.dist}）；"
           f"末端精修 {'开' if args.refine else '关（纯预测）'}")
     print(f"\n{'模式':<8} {'接球成功率':>10} {'回球过网率':>10}")
     for mode in ("net", "linear", "static"):
