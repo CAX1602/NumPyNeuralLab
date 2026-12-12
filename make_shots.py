@@ -1,7 +1,7 @@
 """生成落点网络的训练数据 shots.npz（11-20；11-24 对齐交付版游戏）。
 
 对齐项：场宽 1200、非线性出球角（physics.launch_angle，与 game.py 同公式）、
-球速 5 档 V_MIN/V_MAX = 1900/4100。
+球速 10 档 V_MIN/V_MAX = 3800/8200（physics.py，11-24 定档）。
 
 运行：
     .venv\\Scripts\\python.exe make_shots.py

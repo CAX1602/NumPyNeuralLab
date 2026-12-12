@@ -24,6 +24,9 @@ python -m venv .venv
 .venv/Scripts/python.exe game.py                # 开玩！
 ```
 
+macOS / Linux 把 `.venv/Scripts/python.exe` 换成 `.venv/bin/python`（`pip` 同理）。
+`requirements.txt` 锁定的版本按 Python 3.14 测试；更早的 Python 可能装不上其中某个固定版本。
+
 > 全局 Python 没装 pygame 时，请始终使用 `.venv/Scripts/python.exe`。
 > 中文输入法会吞字母键，请切英文输入法；方向键已映射。
 
@@ -60,6 +63,9 @@ python -m venv .venv
 
 > 口径说明：开启末端 0.35 s 模拟器精修时线性基线也能追到 97.5%——评估 AI 必须写明口径。讨论见报告第 5 章。
 > 来球只取会越过网顶的 80 个（初版有 5 个会被网挡下，三种 AI 都接不到；报告已同步为修正后口径）。
+> 主实验的来球在参数区间内均匀采样，有 39 个超出训练数据的范围（v0 低于训练集最小值约 2070，或出球角高于 0.70）。`--dist game` 改按游戏真实出球分布采样；
+> 两种分布各取 400 球（`-n 400`）时，网络 96.8% / 95.0%，线性 41.8% / 58.0%，站桩 55.0% / 60.0%，结论不变。
+> 80 球的样本误差约 ±5 个百分点，线性和站桩谁高谁低要看大样本。
 
 ## 复现实验
 
@@ -71,6 +77,7 @@ python -m venv .venv
 .venv/Scripts/python.exe make_decision.py                # 生成决策教练数据
 .venv/Scripts/python.exe train_decision.py               # 训练决策分类器
 .venv/Scripts/python.exe compare_ai.py                   # 三 AI 对照（--refine 换口径）
+.venv/Scripts/python.exe compare_ai.py --dist game -n 400  # 按游戏出球分布、400 球复核
 ```
 
 ## 项目结构
